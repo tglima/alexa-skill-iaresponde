@@ -5,6 +5,7 @@ import ask_sdk_core.utils as ask_utils
 from ask_sdk_core.skill_builder import SkillBuilder
 from ask_sdk_core.dispatch_components import AbstractRequestHandler
 from ask_sdk_core.dispatch_components import AbstractExceptionHandler
+from ask_sdk_core.utils import get_slot_value
 from ask_sdk_core.handler_input import HandlerInput
 from ask_sdk_model import Response
 
@@ -39,38 +40,42 @@ class GemQueryIntentHandler(AbstractRequestHandler):
 
     def handle(self, handler_input):
         # type: (HandlerInput) -> Response
-        query = handler_input.request_envelope.request.intent.slots["query"].value
+        query = get_slot_value(handler_input=handler_input, slot_name="query")
         response = generate_response(query)
 
         return (
-            handler_input.response_builder.speak(response)
-            .ask("Você pode fazer uma nova pergunta ou falar: sair.")
+            handler_input.response_builder
+            .speak(response)
+            .set_should_end_session(True)
             .response
         )
 
 
 def generate_response(query):
     try:
-        response = requests.post(
+        api_response = requests.post(
             f"{URL_BASE}{ENDPOINT}",
             json={"answer": query},
             headers={"Content-Type": "application/json"},
             timeout=60
         )
-        response.raise_for_status()
+        api_response.raise_for_status()
 
-        data = response.json()
+        data = api_response.json()
         messages = data.get("messages")
 
-        if messages and isinstance(messages, list) and messages:
+        if isinstance(messages, list) and messages:
             return messages[0]
         else:
             logger.error(
                 "Resposta da API em formato inesperado ou lista de mensagens vazia: %s", data)
             return "Não obtive uma resposta válida."
 
-    except Exception as e:
+    except requests.exceptions.RequestException as e:
         logger.error("Erro ao chamar a API: %s", e)
+        return "Desculpe, ocorreu um erro ao me comunicar com o serviço."
+    except Exception as e:
+        logger.error("Erro inesperado ao processar a resposta: %s", e)
         return "Desculpe, ocorreu um erro ao processar sua pergunta."
 
 
